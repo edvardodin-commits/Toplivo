@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Топливо ДЭС</title>
+<style>
+:root{color-scheme:dark;--bg:#0c1618;--card:#15262a;--ink:#eef6f4;--mute:#8fa9a8;--line:#2b464b;--fuel:#f2a900;--on:#1f8a78}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 Roboto,system-ui,sans-serif}
+main{max-width:440px;margin:auto;padding:14px}
+h1{font-size:22px;margin:0 0 10px}
+.tank{position:relative;height:250px;overflow:hidden;border:3px solid var(--line);border-radius:40px;background:var(--card);text-align:center}
+#fuel{position:absolute;left:0;right:0;bottom:0;height:0;background:var(--fuel);opacity:.8;transition:height 1s ease,background .5s}
+#fuel svg{position:absolute;bottom:100%;left:0;width:200%;height:18px;fill:var(--fuel);transition:fill .5s;animation:wave 3s linear infinite;display:block;margin-bottom:-1px}
+@keyframes wave{to{transform:translateX(-50%)}}
+.low #fuel{background:#d9363e}.low #fuel svg{fill:#d9363e}
+.text{position:relative;padding-top:74px;text-shadow:0 1px 6px #000}
+#res{font-size:44px;font-weight:700;font-variant-numeric:tabular-nums}
+#info{white-space:pre-line;padding:0 12px}
+label{display:block;margin-top:12px;color:var(--mute)}
+input{width:100%;margin-top:4px;padding:12px;font:inherit;font-size:20px;color:var(--ink);background:var(--card);border:1.5px solid var(--line);border-radius:12px}
+.row{display:flex;gap:8px}.row>*{flex:1;min-width:0}
+button{margin-top:10px;padding:13px 6px;font:inherit;font-weight:700;color:var(--ink);background:var(--card);border:1.5px solid var(--line);border-radius:12px;transition:transform .1s,background .3s}
+button:active{transform:scale(.95)}
+button.on{background:var(--on);border-color:var(--on)}
+.wide{width:100%}
+li{padding:9px 0;border-bottom:1px solid var(--line);animation:in .4s}
+@keyframes in{from{opacity:0;transform:translateX(-20px)}}
+ul{list-style:none;padding:0}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<h1>Топливо ДЭС</h1>
+<div class="row"><button id="bt">Тонны</button><button id="bl">Литры</button></div>
+<div class="tank" id="tank" style="margin-top:10px">
+<div id="fuel"><svg viewBox="0 0 400 18" preserveAspectRatio="none"><path d="M0 9Q50 0 100 9T200 9T300 9T400 9V18H0Z"/></svg></div>
+<div class="text"><div>Конечный остаток</div><div id="res">—</div><div id="info">Расчёт не запущен. Откройте установленное приложение, а не предпросмотр файла.</div></div>
+</div>
+<label>Остаток сейчас<input id="start" inputmode="decimal" value="0,508605"></label>
+<label>Приход топлива (в тех же единицах)<input id="add" inputmode="decimal" placeholder="0"></label>
+<div class="row">
+<label>Расход, л/ч<input id="rate" inputmode="decimal" value="4,9"></label>
+<label id="dl">Плотность, кг/л<input id="dens" inputmode="decimal" value="0,84"></label>
+</div>
+<label>Время работы, часы<input id="h" inputmode="decimal" placeholder="0"></label>
+<div class="row"><button data-t="0.5">+30 мин</button><button data-t="1">+1 ч</button><button data-t="5">+5 ч</button><button data-t="0">Сброс</button></div>
+<button class="wide on" id="save">Записать запуск</button>
+<h1 style="margin-top:20px">История</h1>
+<ul id="list"></ul>
+<button class="wide" id="undo">Отменить последнюю запись</button>
+</main>
+<script>
+var $=function(i){return document.getElementById(i)},ids=['start','add','rate','dens','h'];
+var unit='t',hist=[],end=null,shown=0,raf=0;
+function num(i){var s=$(i).value.replace(/\s/g,'').replace(',','.');return s===''?0:Number(s)}
+function fmt(x){return String(Math.round(x*1e6)/1e6).replace('.',',')}
+function store(){try{var v={unit:unit,hist:hist};ids.forEach(function(i){v[i]=$(i).value});localStorage.setItem('des2',JSON.stringify(v))}catch(e){}}
+function roll(to){
+  cancelAnimationFrame(raf);var from=shown,t0=Date.now();
+  (function step(){
+    var k=Math.min(1,(Date.now()-t0)/600);shown=from+(to-from)*(1-Math.pow(1-k,3));
+    $('res').textContent=fmt(shown)+(unit==='t'?' т':' л');
+    if(k<1)raf=requestAnimationFrame(step);
+  })();
+}
+function calc(){
+  var t=unit==='t',s=num('start'),a=num('add'),r=num('rate'),d=num('dens'),h=num('h');
+  $('bt').className=t?'on':'';$('bl').className=t?'':'on';$('dl').hidden=!t;
+  end=null;$('tank').className='tank';
+  if(![s,a,r,h].every(function(x){return x>=0&&isFinite(x)})||(t&&!(d>0))){
+    cancelAnimationFrame(raf);$('res').textContent='—';$('info').textContent='Проверьте числа';$('fuel').style.height='0';return}
+  var liters=h*r,e=Math.round((s+a-(t?liters*d/1000:liters))*1e6)/1e6;
+  var left=r?(t?e*1000/d:e)/r:Infinity,text='Израсходовано: '+fmt(Math.round(liters*100)/100)+' л';
+  if(e<0){text+='\nТоплива не хватает!';$('tank').className='tank low';$('fuel').style.height='8%'}
+  else{end=e;if(isFinite(left))text+='\nХватит ещё на '+Math.floor(left)+' ч';
+    if(left<10)$('tank').className='tank low';
+    $('fuel').style.height=(s+a?e/(s+a)*82:0)+'%'}
+  $('info').textContent=text;roll(e);
+}
+function list(){
+  $('list').innerHTML='';
+  hist.slice().reverse().forEach(function(x){var li=document.createElement('li');li.textContent=x.text;$('list').appendChild(li)});
+}
+try{var v=JSON.parse(localStorage.getItem('des2'));if(v){unit=v.unit;hist=v.hist||[];ids.forEach(function(i){$(i).value=v[i]})}}catch(e){}
+ids.forEach(function(i){$(i).oninput=function(){calc();store()}});
+$('bt').onclick=function(){unit='t';calc();store()};
+$('bl').onclick=function(){unit='l';calc();store()};
+[].forEach.call(document.querySelectorAll('[data-t]'),function(b){b.onclick=function(){
+  var n=Number(b.getAttribute('data-t'));$('h').value=n?fmt((num('h')||0)+n):'';calc();store()}});
+$('save').onclick=function(){
+  if(end===null||(!num('h')&&!num('add')))return;
+  var u=unit==='t'?' т':' л';
+  hist.push({prev:$('start').value,unit:unit,text:new Date().toLocaleDateString('ru-RU')+': работа '+fmt(num('h'))+' ч'+(num('add')?', приход '+fmt(num('add'))+u:'')+', остаток '+fmt(end)+u});
+  $('start').value=fmt(end);$('h').value=$('add').value='';list();calc();store();
+};
+$('undo').onclick=function(){var x=hist.pop();if(!x)return;$('start').value=x.prev;unit=x.unit;list();calc();store()};
+list();calc();
+</script>
+</body>
+</html>
