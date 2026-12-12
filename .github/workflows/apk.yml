@@ -1,0 +1,189 @@
+name: APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '8.7'
+      - name: Create project
+        run: |
+          mkdir -p app/src/main/java/ru/des/fuel
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          EOF
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.5.2' }
+          android {
+              namespace 'ru.des.fuel'
+              compileSdk 34
+              defaultConfig { applicationId 'ru.des.fuel'; minSdk 24; targetSdk 34; versionCode 1; versionName '1.0' }
+          }
+          EOF
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <application android:label="Топливо ДЭС" android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+              <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
+          cat > app/src/main/java/ru/des/fuel/MainActivity.java <<'EOF'
+          package ru.des.fuel;
+
+          import android.app.Activity;
+          import android.content.SharedPreferences;
+          import android.graphics.Color;
+          import android.graphics.drawable.GradientDrawable;
+          import android.os.Bundle;
+          import android.text.Editable;
+          import android.text.InputType;
+          import android.text.TextWatcher;
+          import android.text.method.DigitsKeyListener;
+          import android.view.Gravity;
+          import android.widget.*;
+          import java.text.DecimalFormat;
+          import java.text.DecimalFormatSymbols;
+          import java.util.Locale;
+
+          public class MainActivity extends Activity {
+              static final int INK = Color.rgb(20, 36, 31), GREEN = Color.rgb(20, 89, 74),
+                      BG = Color.rgb(232, 237, 233), AMBER = Color.rgb(255, 214, 102), BAD = Color.rgb(255, 205, 205);
+              LinearLayout box;
+              EditText start, dens, rate, hours, mins;
+              CheckBox tons;
+              TextView result;
+              SharedPreferences prefs;
+              double end = -1;
+
+              @Override
+              protected void onCreate(Bundle state) {
+                  super.onCreate(state);
+                  prefs = getSharedPreferences("des", MODE_PRIVATE);
+                  box = new LinearLayout(this);
+                  box.setOrientation(LinearLayout.VERTICAL);
+                  box.setPadding(dp(16), dp(20), dp(16), dp(20));
+                  TextView title = text("Топливо ДЭС", 28);
+                  title.setTextColor(GREEN);
+                  result = text("", 20);
+                  result.setGravity(Gravity.CENTER);
+                  result.setPadding(dp(12), dp(24), dp(12), dp(24));
+                  start = field("Остаток сейчас", "start", "0,508605");
+                  tons = new CheckBox(this);
+                  tons.setText("Остаток в тоннах (иначе в литрах)");
+                  tons.setTextColor(INK);
+                  tons.setChecked(prefs.getBoolean("tons", false));
+                  box.addView(tons);
+                  dens = field("Плотность, кг/л (для тонн)", "dens", "0,84");
+                  rate = field("Расход, литров в час", "rate", "4,9");
+                  hours = field("Время работы, часы", "hours", "");
+                  mins = field("Минуты", "mins", "");
+                  Button next = new Button(this);
+                  next.setText("Сделать конечный остаток текущим");
+                  next.setTextColor(Color.WHITE);
+                  next.setBackground(round(GREEN));
+                  box.addView(next);
+                  next.setOnClickListener(v -> {
+                      if (end < 0) return;
+                      start.setText(fmt(end));
+                      hours.setText("");
+                      mins.setText("");
+                  });
+                  tons.setOnCheckedChangeListener((b, c) -> calc());
+                  TextWatcher watcher = new TextWatcher() {
+                      public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+                      public void onTextChanged(CharSequence s, int a, int b, int c) {}
+                      public void afterTextChanged(Editable e) { calc(); }
+                  };
+                  for (EditText e : new EditText[]{start, dens, rate, hours, mins}) e.addTextChangedListener(watcher);
+                  ScrollView scroll = new ScrollView(this);
+                  scroll.setBackgroundColor(BG);
+                  scroll.addView(box);
+                  setContentView(scroll);
+                  calc();
+              }
+
+              int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
+
+              GradientDrawable round(int color) {
+                  GradientDrawable g = new GradientDrawable();
+                  g.setColor(color);
+                  g.setCornerRadius(dp(14));
+                  return g;
+              }
+
+              TextView text(String s, int size) {
+                  TextView t = new TextView(this);
+                  t.setText(s);
+                  t.setTextSize(size);
+                  t.setTextColor(INK);
+                  t.setPadding(0, dp(10), 0, dp(4));
+                  box.addView(t);
+                  return t;
+              }
+
+              EditText field(String label, String key, String def) {
+                  text(label, 15);
+                  EditText e = new EditText(this);
+                  e.setSingleLine(true);
+                  e.setKeyListener(DigitsKeyListener.getInstance("0123456789.,"));
+                  e.setRawInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+                  e.setText(prefs.getString(key, def));
+                  e.setTextColor(INK);
+                  e.setBackground(round(Color.WHITE));
+                  e.setPadding(dp(14), dp(12), dp(14), dp(12));
+                  box.addView(e);
+                  return e;
+              }
+
+              String str(EditText e) { return e.getText().toString(); }
+
+              double num(EditText e) {
+                  String s = str(e).replace(',', '.');
+                  if (s.isEmpty()) return 0;
+                  try { return Double.parseDouble(s); } catch (NumberFormatException x) { return -1; }
+              }
+
+              String fmt(double v) {
+                  return new DecimalFormat("0.######", DecimalFormatSymbols.getInstance(new Locale("ru"))).format(v);
+              }
+
+              void calc() {
+                  prefs.edit().putString("start", str(start)).putString("dens", str(dens))
+                          .putString("rate", str(rate)).putString("hours", str(hours))
+                          .putString("mins", str(mins)).putBoolean("tons", tons.isChecked()).apply();
+                  end = -1;
+                  double s = num(start), d = num(dens), r = num(rate), h = num(hours), m = num(mins);
+                  boolean t = tons.isChecked();
+                  if (s < 0 || r < 0 || h < 0 || m < 0 || (t && d <= 0)) {
+                      result.setText("Проверьте числа");
+                      result.setBackground(round(BAD));
+                      return;
+                  }
+                  double liters = (h + m / 60) * r;
+                  double e = Math.round((s - (t ? liters * d / 1000 : liters)) * 1e6) / 1e6;
+                  String unit = t ? " т" : " л";
+                  String out = "Конечный остаток\n" + fmt(e) + unit + "\n\nИзрасходовано: " + fmt(liters) + " л";
+                  if (e < 0) out += "\nТоплива не хватает!";
+                  else end = e;
+                  result.setText(out);
+                  result.setBackground(round(e < 0 ? BAD : AMBER));
+              }
+          }
+          EOF
+      - run: gradle :app:assembleDebug
+      - uses: actions/upload-artifact@v7
+        with:
+          name: toplivo-des-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
